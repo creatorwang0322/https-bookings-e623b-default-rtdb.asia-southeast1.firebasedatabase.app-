@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>欣庄綻 - 訂位系統</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+
+    <style>
+        :root {
+            --primary-color: #0f1c3f;
+            --accent-color: #c5a059;  
+            --bg-color: #f8f8f8;
+            --card-bg: #FFFFFF;
+            --text-main: #333333;
+            --weekend-bg: #eff3f6;
+            
+            --status-arrived-bg: #e8f5e9;
+            --status-arrived-text: #2e7d32;
+            --status-noshow-bg: #ffebee;
+            --status-noshow-text: #c62828;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Microsoft JhengHei", sans-serif;
+            background-color: var(--bg-color);
+            margin: 0; padding: 0;
+            /* 修正手機高度問題 */
+            height: 100vh;
+            height: 100dvh; 
+            display: flex; flex-direction: column;
+            overflow: hidden;
+            -webkit-tap-highlight-color: transparent; /* 移除手機點擊陰影 */
+        }
+
+        header {
+            background-color: var(--primary-color);
+            padding: 0 15px;
+            display: flex; justify-content: space-between; align-items: center;
+            height: 60px; /* 手機端稍微加高，比較好點 */
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            z-index: 100;
+            color: var(--accent-color);
+        }
+
+        #shopNameDisplay {
+            font-weight: 700; font-size: 18px;
+            border: none; text-align: center;
+            background: transparent; color: var(--accent-color);
+            letter-spacing: 1px; width: 60%;
+        }
+
+        .icon-btn {
+            font-size: 36px; color: var(--accent-color);
+            cursor: pointer; width: 40px; text-align: right;
+            line-height: 1; user-select: none;
+        }
+
+        .month-control-bar {
+            background: var(--card-bg);
+            padding: 10px 0;
+            display: flex; justify-content: center; align-items: center; gap: 20px;
+            border-bottom: 1px solid #ddd;
+        }
+        .month-title {
+            font-size: 18px; font-weight: 600; color: var(--primary-color);
+            min-width: 100px; text-align: center;
+        }
+        .nav-btn {
+            width: 40px; height: 40px; border-radius: 50%;
+            border: 1px solid var(--primary-color); background: none;
+            color: var(--primary-color); font-size: 20px; cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+        }
+
+        main { flex: 1; overflow-y: auto; display: flex; flex-direction: column; -webkit-overflow-scrolling: touch; }
+
+        /* 調整月曆在手機上的比例 */
+        .calendar-wrapper { background: var(--card-bg); padding: 5px; border-bottom: 1px solid #eee; }
+        .week-row { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; margin-bottom: 5px; color: #888; font-size: 12px; }
+        .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+        
+        .day-cell {
+            min-height: 70px; /* 縮小一點高度 */
+            display: flex; flex-direction: column;
+            justify-content: flex-start; align-items: center;
+            padding-top: 5px; border-radius: 8px;
+            position: relative; transition: all 0.2s; color: #333;
+        }
+
+        .day-cell.holiday-bg { background-color: var(--weekend-bg); }
+        .day-cell.active { background-color: var(--primary-color) !important; color: var(--accent-color); }
+
+        .date-num { font-size: 20px; font-weight: 600; } /* 縮小數字 */
+        .booking-count-label { font-size: 9px; margin-top: 2px; white-space: nowrap; transform: scale(0.9); }
+
+        .booking-dot { width: 6px; height: 6px; background-color: var(--accent-color); border-radius: 50%; margin-top: 4px; display: none; }
+        .day-cell.has-booking .booking-dot { display: block; }
+
+        .stats-bar { background: #f0f0f5; padding: 10px 15px; color: #666; font-size: 14px; border-top: 1px solid #ddd; display: flex; justify-content: space-between; align-items: center; }
+
+        .booking-list { padding: 10px; flex: 1; background: var(--bg-color); }
+        .booking-card {
+            background: white; border-left: 5px solid var(--primary-color);
+            border-radius: 8px; padding: 12px; margin-bottom: 10px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05); display: flex; align-items: center;
+        }
+        .time-badge { font-size: 18px; font-weight: bold; color: var(--primary-color); margin-right: 12px; min-width: 55px; }
+
+        /* Modal 優化 */
+        .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.6); display: none; justify-content: center; align-items: flex-end; z-index: 1000; }
+        .modal-overlay.show { display: flex; }
+        .form-sheet { 
+            background: white; width: 100%; border-radius: 20px 20px 0 0; 
+            padding: 20px; padding-bottom: 40px; box-sizing: border-box; 
+            max-height: 85vh; overflow-y: auto; 
+        }
+
+        .form-input, .form-select { width: 100%; padding: 12px; border: 1px solid #ccc; border-radius: 8px; font-size: 16px; box-sizing: border-box; }
+        .btn { padding: 12px; border-radius: 8px; font-size: 16px; font-weight: bold; }
+        
+        .status-btn { flex: 1; padding: 10px; border: 1px solid #ddd; border-radius: 8px; text-align: center; cursor: pointer; font-size: 14px; }
+        .status-btn.arrived.selected { background-color: var(--status-arrived-bg); border-color: var(--status-arrived-text); color: var(--status-arrived-text); }
+        .status-btn.noshow.selected { background-color: var(--status-noshow-bg); border-color: var(--status-noshow-text); color: var(--status-noshow-text); }
+
+        .report-total-container { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 10px; }
+        .total-box { text-align: center; padding: 8px; background: #f9f9f9; border-radius: 8px; }
+    </style>
+</head>
+<body>
+
+<header>
+    <div style="width: 40px;"></div>
+    <input type="text" id="shopNameDisplay" value="欣庄綻" placeholder="輸入店名">
+    <div class="icon-btn" onclick="openMenu()">+</div>
+</header>
+
+<div class="month-control-bar">
+    <button class="nav-btn" onclick="changeMonth(-1)">‹</button>
+    <div class="month-title" id="rocYearMonthDisplay">載入中...</div>
+    <button class="nav-btn" onclick="changeMonth(1)">›</button>
+</div>
+
+<main id="homeView">
+    <div class="calendar-wrapper">
+        <div class="week-row">
+            <div>日</div><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div>
+        </div>
+        <div class="calendar-grid" id="calendarGrid"></div>
+    </div>
+    <div class="stats-bar">
+        <span><span id="selectedDateDisplay">--</span> 預約</span>
+        <span class="stats-highlight"><span id="dailyCount">0</span> 組</span>
+    </div>
+    <div class="booking-list" id="bookingList">
+        <div style="text-align:center; color:#999; margin-top:20px;" id="loadingText">資料載入中...</div>
+    </div>
+</main>
+
+<div class="modal-overlay" id="menuModal" onclick="closeMenu(event)">
+    <div class="form-sheet">
+        <button class="btn btn-primary" onclick="openBookingForm('new')" style="margin-bottom:15px; width:100%; background: var(--primary-color); color: var(--accent-color); border:none;">新增訂位</button>
+        <button class="btn btn-outline" onclick="openReport()" style="width:100%; border: 1px solid #999; background:none;">預約統計</button>
+        <button class="btn" onclick="closeMenu(null, true)" style="background:none; color:#999; margin-top:10px; width:100%; border:none;">取消</button>
+    </div>
+</div>
+
+<div class="modal-overlay" id="bookingFormModal">
+    <div class="form-sheet">
+        <h3 id="formTitle" style="text-align:center; color: var(--primary-color);">新增預約</h3>
+        <input type="hidden" id="editId">
+        <input type="hidden" id="inputStatus" value="">
+
+        <div class="form-group" style="margin-bottom:12px;">
+            <label style="font-size:14px; color:#666;">日期</label>
+            <input type="date" class="form-input" id="inputDate">
+        </div>
+        <div style="display:flex; gap:10px; margin-bottom:12px;">
+            <div style="flex:1;">
+                <label style="font-size:14px; color:#666;">時段</label>
+                <select class="form-select" id="inputTime"></select>
+            </div>
+            <div style="flex:1;">
+                <label style="font-size:14px; color:#666;">預約人</label>
+                <select class="form-select" id="inputAgent">
+                    <option value="王誌霆">王誌霆</option>
+                    <option value="王恩浩">王恩浩</option>
+                    <option value="林冠宇">林冠宇</option>
+                    <option value="李珮綺">李珮綺</option>
+                    <option value="江睿玲">江睿玲</option>
+                </select>
+            </div>
+        </div>
+        <div class="form-group" style="margin-bottom:12px;">
+            <input type="text" class="form-input" id="inputName" placeholder="客戶姓名">
+        </div>
+        <div class="form-group" style="margin-bottom:12px;">
+            <input type="tel" inputmode="tel" class="form-input" id="inputPhone" placeholder="電話 09xx-xxx-xxx">
+        </div>
+        <div class="form-group" style="margin-bottom:12px;">
+            <input type="text" class="form-input" id="inputNote" placeholder="備註事項">
+        </div>
+
+        <div class="form-group">
+            <label style="font-size:14px; color:#666;">報到狀態</label>
+            <div style="display:flex; gap:10px; margin-top:5px;">
+                <div class="status-btn arrived" id="btnArrived" onclick="setStatus('arrived')">⭕ 有來</div>
+                <div class="status-btn noshow" id="btnNoShow" onclick="setStatus('noshow')">❌ 沒來</div>
+            </div>
+        </div>
+
+        <div style="display:flex; gap:10px; margin-top:20px;">
+            <button class="btn" onclick="deleteBookingCheck()" id="btnDelete" style="display:none; flex:1; background:#fff; border:1px solid #ff4d4f; color:#ff4d4f;">刪除</button>
+            <button class="btn" onclick="closeForm()" style="flex:1; border:1px solid #999; background:none;">取消</button>
+            <button class="btn" onclick="saveBooking()" style="flex:1; background:var(--primary-color); color:var(--accent-color); border:none;">儲存</button>
+        </div>
+    </div>
+</div>
+
+<div class="modal-overlay" id="reportModal">
+    <div class="form-sheet">
+        <h3 style="text-align:center; color: var(--primary-color);">預約統計</h3>
+        <div style="margin-bottom:10px;">
+            <label style="font-size:14px;">開始日期</label>
+            <input type="date" class="form-input" id="reportStart">
+        </div>
+        <div style="margin-bottom:15px;">
+            <label style="font-size:14px;">結束日期</label>
+            <input type="date" class="form-input" id="reportEnd">
+        </div>
+        <button class="btn" style="width:100%; background:var(--primary-color); color:var(--accent-color); border:none;" onclick="generateReport()">查詢</button>
+        
+        <div id="reportResult" style="max-height: 200px; overflow-y:auto; display:none; margin:15px 0;"></div>
+        
+        <div id="reportTotalArea" class="report-total-container" style="display:none;">
+            <div class="total-box"><div style="font-size:10px;">總預約</div><div id="totalCountVal" style="font-weight:bold;">0</div></div>
+            <div class="total-box"><div style="font-size:10px;color:green;">實到</div><div id="totalArrivedVal" style="font-weight:bold;color:green;">0</div></div>
+            <div class="total-box"><div style="font-size:10px;color:red;">未到</div><div id="totalNoShowVal" style="font-weight:bold;color:red;">0</div></div>
+        </div>
+        <button class="btn" style="width:100%; margin-top:20px; border:1px solid #999; background:none;" onclick="closeReport()">關閉</button>
+    </div>
+</div>
+
+<script>
+    // Firebase 與原始邏輯保持不變...
+    // [此處插入你原始程式碼中的 Firebase 設定與 JavaScript 邏輯]
+    // 註：僅需確保在 openBookingForm 中加入對手機輸入框的重置即可。
+    
+    /* (為了簡潔，以下僅列出需要特別注意的 JS 邏輯區塊) */
+    
+   const firebaseConfig = {
+  apiKey: "AIzaSyBN_aq6HQIBZlqidxPVpllX8jqbKLnIIl8",
+  authDomain: "bookings-e623b.firebaseapp.com",
+  projectId: "bookings-e623b",
+  storageBucket: "bookings-e623b.firebasestorage.app",
+  messagingSenderId: "214908863980",
+  appId: "1:214908863980:web:aff580bf75491e4e1becc9",
+  measurementId: "G-R3L4WJQLGB"
+  databaseURL:https://bookings-e623b-default-rtdb.asia-southeast1.firebasedatabase.app/
+};
+
+    let db, bookingsRef;
+    if (!firebase.apps.length) { firebase.initializeApp(firebaseConfig); }
+    db = firebase.database();
+    bookingsRef = db.ref('bookings');
+
+    let localBookings = []; 
+    let currentViewDate = new Date(); 
+    let selectedDateStr = new Date().toISOString().split('T')[0]; 
+
+    const nationalHolidays = [
+        "2025-01-01", "2025-01-27", "2025-01-28", "2025-01-29", "2025-01-30", "2025-01-31",
+        "2025-02-28", "2025-04-03", "2025-04-04", "2025-05-01", "2025-05-30", "2025-09-29",
+        "2025-10-06", "2025-10-10", "2025-10-24", "2025-12-25"
+    ];
+
+    document.addEventListener('DOMContentLoaded', () => {
+        initTimeOptions();
+        updateMonthHeader();
+        if(bookingsRef) {
+            bookingsRef.on('value', (snapshot) => {
+                const data = snapshot.val();
+                localBookings = [];
+                if (data) {
+                    Object.keys(data).forEach(key => { localBookings.push({ ...data[key], id: key }); });
+                }
+                renderCalendar(); 
+                renderBookingList();
+            });
+        }
+    });
+
+    function changeMonth(offset) {
+        currentViewDate.setMonth(currentViewDate.getMonth() + offset);
+        updateMonthHeader();
+        renderCalendar();
+    }
+    
+    function updateMonthHeader() {
+        const year = currentViewDate.getFullYear();
+        const month = currentViewDate.getMonth() + 1;
+        document.getElementById('rocYearMonthDisplay').innerText = `${year - 1911}年 ${month}月`;
+    }
+
+    function renderCalendar() {
+        const grid = document.getElementById('calendarGrid');
+        grid.innerHTML = '';
+        const year = currentViewDate.getFullYear();
+        const month = currentViewDate.getMonth();
+        const firstDay = new Date(year, month, 1).getDay();
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+        for(let i=0; i<firstDay; i++) { grid.appendChild(document.createElement('div')); }
+
+        for(let d=1; d<=daysInMonth; d++) {
+            const cell = document.createElement('div');
+            const dateStr = `${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+            const dateObj = new Date(year, month, d);
+            const dailyCount = localBookings.filter(b => b.date === dateStr).length;
+
+            cell.className = `day-cell ${ (dateObj.getDay()===0||dateObj.getDay()===6||nationalHolidays.includes(dateStr)) ? 'holiday-bg' : ''} ${dateStr===selectedDateStr ? 'active' : ''} ${dailyCount>0 ? 'has-booking' : ''}`;
+            cell.innerHTML = `
+                <span class="date-num">${d}</span>
+                <span class="booking-count-label">${dailyCount > 0 ? dailyCount+'組' : '&nbsp;'}</span>
+                <div class="booking-dot"></div>
+            `;
+            cell.onclick = () => { selectedDateStr = dateStr; renderCalendar(); renderBookingList(); };
+            grid.appendChild(cell);
+        }
+    }
+
+    function renderBookingList() {
+        const list = document.getElementById('bookingList');
+        list.innerHTML = '';
+        document.getElementById('selectedDateDisplay').innerText = selectedDateStr;
+        const dailyData = localBookings.filter(b => b.date === selectedDateStr).sort((a,b)=>a.time.localeCompare(b.time));
+        document.getElementById('dailyCount').innerText = dailyData.length;
+
+        if (dailyData.length === 0) {
+            list.innerHTML = '<div style="text-align:center; color:#999; padding:30px;">本日尚無預約</div>';
+            return;
+        }
+
+        dailyData.forEach(item => {
+            const card = document.createElement('div');
+            card.className = 'booking-card';
+            card.onclick = () => openBookingForm('edit', item.id);
+            let st = '';
+            if(item.status === 'arrived') st = '<span style="color:green;margin-right:5px;">●</span>';
+            if(item.status === 'noshow') st = '<span style="color:red;margin-right:5px;">●</span>';
+            card.innerHTML = `
+                <div class="time-badge">${item.time}</div>
+                <div style="flex:1;">
+                    <div style="font-weight:600;">${st}${item.name}</div>
+                    <div style="font-size:12px; color:#666;">${item.phone}</div>
+                </div>
+                <div style="font-size:12px; background:#eee; padding:2px 8px; border-radius:10px;">${item.agent || '無'}</div>
+            `;
+            list.appendChild(card);
+        });
+    }
+
+    // 表單控制
+    function openMenu() { document.getElementById('menuModal').classList.add('show'); }
+    function closeMenu(e, force) { if (force || e.target.id === 'menuModal') document.getElementById('menuModal').classList.remove('show'); }
+    function openBookingForm(mode, id = null) {
+        closeMenu(null, true);
+        document.getElementById('bookingFormModal').classList.add('show');
+        document.getElementById('editId').value = '';
+        document.getElementById('inputName').value = '';
+        document.getElementById('inputPhone').value = '';
+        document.getElementById('inputNote').value = '';
+        document.getElementById('btnDelete').style.display = 'none';
+        setStatus('');
+
+        if (mode === 'edit' && id) {
+            document.getElementById('formTitle').innerText = '修改預約';
+            const item = localBookings.find(b => b.id == id);
+            if (item) {
+                document.getElementById('editId').value = item.id;
+                document.getElementById('inputDate').value = item.date;
+                document.getElementById('inputTime').value = item.time;
+                document.getElementById('inputName').value = item.name;
+                document.getElementById('inputPhone').value = item.phone;
+                document.getElementById('inputNote').value = item.note || '';
+                document.getElementById('inputAgent').value = item.agent || '王誌霆';
+                document.getElementById('btnDelete').style.display = 'block';
+                if(item.status) setStatus(item.status);
+            }
+        } else {
+            document.getElementById('formTitle').innerText = '新增預約';
+            document.getElementById('inputDate').value = selectedDateStr;
+        }
+    }
+    function closeForm() { document.getElementById('bookingFormModal').classList.remove('show'); }
+    
+    function setStatus(s) {
+        document.getElementById('inputStatus').value = s;
+        document.getElementById('btnArrived').classList.toggle('selected', s==='arrived');
+        document.getElementById('btnNoShow').classList.toggle('selected', s==='noshow');
+    }
+
+    function saveBooking() {
+        const id = document.getElementById('editId').value;
+        const data = {
+            date: document.getElementById('inputDate').value,
+            time: document.getElementById('inputTime').value,
+            name: document.getElementById('inputName').value,
+            phone: document.getElementById('inputPhone').value,
+            note: document.getElementById('inputNote').value,
+            agent: document.getElementById('inputAgent').value,
+            status: document.getElementById('inputStatus').value
+        };
+        if(!data.name || !data.date) return alert('請填寫姓名與日期');
+        
+        if(id) bookingsRef.child(id).update(data, () => closeForm());
+        else bookingsRef.push(data, () => closeForm());
+    }
+
+    function deleteBookingCheck() {
+        const id = document.getElementById('editId').value;
+        if(confirm('確定刪除？')) bookingsRef.child(id).remove().then(()=>closeForm());
+    }
+
+    function initTimeOptions() {
+        const s = document.getElementById('inputTime');
+        for (let i = 600; i <= 1320; i += 30) {
+            const h = Math.floor(i/60).toString().padStart(2,'0');
+            const m = (i%60).toString().padStart(2,'0');
+            const opt = document.createElement('option');
+            opt.value = opt.innerText = `${h}:${m}`;
+            s.appendChild(opt);
+        }
+    }
+    
+    function openReport() { closeMenu(null, true); document.getElementById('reportModal').classList.add('show'); }
+    function closeReport() { document.getElementById('reportModal').classList.remove('show'); }
+
+    function generateReport() {
+        const s = document.getElementById('reportStart').value;
+        const e = document.getElementById('reportEnd').value;
+        if(!s || !e) return alert('選日期');
+        const res = document.getElementById('reportResult');
+        const area = document.getElementById('reportTotalArea');
+        res.innerHTML = ''; res.style.display = 'block'; area.style.display = 'grid';
+        let t=0, a=0, n=0;
+        localBookings.forEach(b => {
+            if(b.date>=s && b.date<=e){
+                t++; if(b.status==='arrived') a++; if(b.status==='noshow') n++;
+            }
+        });
+        document.getElementById('totalCountVal').innerText = t;
+        document.getElementById('totalArrivedVal').innerText = a;
+        document.getElementById('totalNoShowVal').innerText = n;
+        res.innerHTML = `<p style="text-align:center;font-size:14px;">區間內共有 ${t} 組預約</p>`;
+    }
+</script>
+</body>
+</html>
